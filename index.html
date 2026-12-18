@@ -102,9 +102,10 @@ section{padding:84px 0;border-top:1px solid var(--line)}
 .faq details p{color:var(--mut);padding-bottom:20px}
 footer{padding:40px 0 110px;text-align:center;color:var(--mut);font-size:13px;border-top:1px solid var(--line)}
 /* sticky */
-.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));background:#0b0a09ee;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid var(--line);transform:translateY(110%);transition:transform .35s}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:0 16px calc(12px + env(safe-area-inset-bottom,0px));background:none;border:0;pointer-events:none;transform:translateY(130%);transition:transform .35s}
 .bar.show{transform:none}
-.bar .btn{display:block;max-width:560px;margin:0 auto;padding:14px;font-size:16px;animation:none}
+.bar .btn{display:block;max-width:420px;margin:0 auto;padding:12px 18px;font-size:15px;border-radius:999px;animation:none;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
+body{padding-bottom:84px}
 .lb{position:fixed;inset:0;background:#000e;display:none;place-items:center;z-index:99;padding:16px;cursor:zoom-out}
 .lb.on{display:grid}
 .lb img{max-width:100%;max-height:92vh;border-radius:12px}
@@ -388,7 +389,7 @@ lb.onclick=function(){lb.classList.remove('on')};
 // sticky pay bar
 (function(){
  var bar=document.getElementById('bar'),off=document.getElementById('buy');
- function c(){var r=off.getBoundingClientRect();var inOff=r.top<innerHeight*.7&&r.bottom>0;bar.classList.toggle('show',scrollY>800&&!inOff)}
+ function c(){var r=off.getBoundingClientRect();var inOff=r.top<innerHeight*.7&&r.bottom>0;var ft=document.querySelector('footer').getBoundingClientRect();bar.classList.toggle('show',scrollY>800&&!inOff&&ft.top>innerHeight)}
  addEventListener('scroll',c,{passive:true});c();
 })();
 </script>
