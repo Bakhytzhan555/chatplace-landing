@@ -110,6 +110,17 @@ footer{padding:40px 0 110px;text-align:center;color:var(--mut);font-size:13px;bo
 .bar.show{transform:none}
 .bar .btn{display:block;max-width:420px;margin:0 auto;padding:13px 16px;font-family:Montserrat,sans-serif;font-weight:900;font-size:17px;letter-spacing:.02em;text-transform:uppercase;text-align:center;line-height:1.2;position:relative;overflow:hidden;animation:bfloat 2.6s ease-in-out infinite,bglow 2.6s ease-in-out infinite;border-radius:999px;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
 body{padding-bottom:84px}
+.roi{position:relative;display:block;margin:0 auto 24px;max-width:420px;padding:16px 18px 14px;border-radius:20px;background:#17120a;text-align:center;isolation:isolate;overflow:hidden;animation:roipulse 2.4s ease-in-out infinite}
+.roi:before{content:"";position:absolute;inset:-60%;z-index:-2;background:conic-gradient(from 0deg,#e8b84a,#fff3c4,#f14635,#e8b84a,#fff3c4,#e8b84a);animation:roispin 4s linear infinite}
+.roi:after{content:"";position:absolute;inset:2px;border-radius:18px;background:#17120a;z-index:-1}
+.roi b{display:block;font-family:Montserrat,sans-serif;font-weight:900;font-size:17px;line-height:1.25;color:#fff6dc}
+.roi small{display:block;margin-top:6px;font-size:11px;color:var(--mut)}
+.roi-e{display:inline-block;font-size:30px;margin-bottom:4px;animation:roibounce 1.6s ease-in-out infinite}
+@keyframes roispin{to{transform:rotate(360deg)}}
+@keyframes roipulse{0%,100%{box-shadow:0 0 0 0 rgba(232,184,74,.0)}50%{box-shadow:0 0 26px 4px rgba(232,184,74,.4)}}
+@keyframes roibounce{0%,100%{transform:scale(1) rotate(0)}50%{transform:scale(1.25) rotate(-8deg)}}
+@media (prefers-reduced-motion:reduce){.roi,.roi:before,.roi-e{animation:none}}
+
 @keyframes bfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
 @keyframes bglow{0%,100%{box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12),0 0 0 0 rgba(255,200,90,.55)}50%{box-shadow:0 10px 28px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.2),0 0 22px 6px rgba(255,200,90,.45)}}
 @keyframes bshine{0%{left:-60%}60%,100%{left:130%}}
@@ -283,6 +294,7 @@ h2{font-size:clamp(23px,4vw,38px)}
    <div class="mod bon"><span class="mn">🎁</span><div><h3>Бонус: дайын шаблондар</h3><p>Клиентке жіберетін хабарлама, ұсыныс және сценарий шаблондары.</p></div></div>
   </div>
   <div class="price">
+   <div class="roi"><span class="roi-e">🤯</span><b>Түсін: 1 клиент — курс ақшасы қайтады</b><small>*тапсырыс бағасы 19 990 ₸-тен жоғары болса</small></div>
    <p class="center">Бағдарламаның бағасы</p>
    <div class="big">19 990 ₸</div>
    <p class="sub">Бір рет төлеп, бағдарламаға толық қолжетімділік аласың.</p>
