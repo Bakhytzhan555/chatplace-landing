@@ -104,8 +104,14 @@ footer{padding:40px 0 110px;text-align:center;color:var(--mut);font-size:13px;bo
 /* sticky */
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:20;padding:0 16px calc(12px + env(safe-area-inset-bottom,0px));background:none;border:0;pointer-events:none;transform:translateY(130%);transition:transform .35s}
 .bar.show{transform:none}
-.bar .btn{display:block;max-width:420px;margin:0 auto;padding:12px 14px;font-size:13.5px;text-align:center;line-height:1.25;border-radius:999px;animation:none;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
+.bar .btn{display:block;max-width:420px;margin:0 auto;padding:12px 14px;font-size:15px;text-align:center;line-height:1.25;position:relative;overflow:hidden;animation:bfloat 2.6s ease-in-out infinite,bglow 2.6s ease-in-out infinite;border-radius:999px;animation:none;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12)}
 body{padding-bottom:84px}
+@keyframes bfloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes bglow{0%,100%{box-shadow:0 8px 24px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.12),0 0 0 0 rgba(255,200,90,.55)}50%{box-shadow:0 10px 28px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.2),0 0 22px 6px rgba(255,200,90,.45)}}
+@keyframes bshine{0%{left:-60%}60%,100%{left:130%}}
+.bar .btn::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:skewX(-20deg);animation:bshine 2.8s ease-in-out infinite;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.bar .btn,.bar .btn::after{animation:none}}
+
 .lb{position:fixed;inset:0;background:#000e;display:none;place-items:center;z-index:99;padding:16px;cursor:zoom-out}
 .lb.on{display:grid}
 .lb img{max-width:100%;max-height:92vh;border-radius:12px}
@@ -314,7 +320,7 @@ h2{font-size:clamp(23px,4vw,38px)}
 </div></section>
 
 <footer><div class="w">Нәтиже әр адамға әртүрлі және кепілдендірілмейді. Chatplace сілтемесі — реферал сілтеме.<br>© 2026</div></footer>
-<div class="bar" id="bar"><a class="btn kaspi" href="#calc">💰 ИИ курсымен қанша ақша табуға болады?</a></div>
+<div class="bar" id="bar"><a class="btn kaspi" href="#calc">💰 ИИмен қанша ақша табуға болады?</a></div>
 <div class="lb" id="lb"><img alt=""></div>
 
 <script>
