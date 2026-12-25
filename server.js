@@ -44,13 +44,28 @@ function limiter(max, windowMs) {
 const perIp = limiter(10, 10 * 60_000);
 const total = limiter(25, 60_000); // у Arzan Pay лимит 30 боевых операций в минуту
 
+// Задание за супермонету: зарегистрироваться в ChatPlace. Подтверждения от ChatPlace
+// нет, поэтому сервер проверяет, что задание начато и на него ушло не меньше минуты.
+const TASK_MIN_MS = Number(process.env.TASK_MIN_SECONDS || 60) * 1000;
+let taskKey = db.getSetting('task_key');
+if (!taskKey) db.setSetting('task_key', (taskKey = crypto.randomBytes(32).toString('hex')));
+const taskSign = (s) => crypto.createHmac('sha256', taskKey).update(s).digest('hex');
+const newTask = () => { const s = `${Date.now()}.${crypto.randomBytes(8).toString('hex')}`; return `${s}.${taskSign(s)}`; };
+function taskState(token) {
+  const m = /^((\d{13})\.[0-9a-f]{16})\.([0-9a-f]{64})$/.exec(String(token || ''));
+  if (!m || !crypto.timingSafeEqual(Buffer.from(m[3]), Buffer.from(taskSign(m[1])))) return 'none';
+  const age = Date.now() - Number(m[2]);
+  return age > 30 * 86_400_000 ? 'none' : age < TASK_MIN_MS ? 'early' : 'done';
+}
+
 async function createOrder(req, res) {
-  const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
-  if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
   let body;
   try { body = JSON.parse(await readRaw(req, 2048)); } catch { return json(res, 400, { error: 'bad_request' }); }
   const amount = Object.hasOwn(PRICES, body?.plan) ? PRICES[body.plan] : null;
   if (!amount) return json(res, 400, { error: 'bad_plan' });
+  if (body.plan === 'super' && taskState(body.task) !== 'done') return json(res, 403, { error: 'task_required' });
+  const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
+  if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
 
   const id = crypto.randomUUID();
   db.addOrder(id, amount, arzan.isSandbox()); // до запроса, чтобы webhook всегда нашёл заказ
@@ -118,6 +133,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/orders') return await createOrder(req, res);
     const m = /^\/api\/orders\/([0-9a-f-]{36})$/.exec(p);
     if (req.method === 'GET' && m) return await orderStatus(res, m[1]);
+    if (req.method === 'POST' && p === '/api/task') return json(res, 201, { task: newTask() });
+    if (req.method === 'POST' && p === '/api/task/check') {
+      let b; try { b = JSON.parse(await readRaw(req, 2048)); } catch { b = null; }
+      return json(res, 200, { state: taskState(b?.task) });
+    }
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
     if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), access: !!process.env.ACCESS_URL });

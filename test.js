@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SECRET = 'whsec_test';
-Object.assign(process.env, { ARZAN_API_KEY: 'test_key', ARZAN_WEBHOOK_SECRET: SECRET, ARZAN_SANDBOX: 'false', ACCESS_URL: 'https://example.com/course', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')) });
+Object.assign(process.env, { ARZAN_API_KEY: 'test_key', ARZAN_WEBHOOK_SECRET: SECRET, ARZAN_SANDBOX: 'false', ACCESS_URL: 'https://example.com/course', TASK_MIN_SECONDS: '0.3', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')) });
 
 const calls = [];
 const fake = http.createServer(async (req, res) => {
@@ -25,7 +25,8 @@ test.before(async () => {
 });
 test.after(() => { fake.close(); server.close(); fake.closeAllConnections(); server.closeAllConnections(); require('./db').close(); });
 
-const order = async (plan) => (await fetch(url + '/api/orders', { method: 'POST', body: JSON.stringify({ plan, amount: 1 }) })).json();
+const order = async (plan, task) => (await fetch(url + '/api/orders', { method: 'POST', body: JSON.stringify({ plan, task, amount: 1 }) })).json();
+const post = async (p, b) => (await fetch(url + p, { method: 'POST', body: JSON.stringify(b || {}) })).json();
 const status = async (id) => (await fetch(`${url}/api/orders/${id}`)).json();
 let n = 0;
 async function hook(o, st, opt = {}) {
@@ -36,8 +37,13 @@ async function hook(o, st, opt = {}) {
   return (await fetch(url + '/webhook', { method: 'POST', headers: { 'X-Webhook-Id': opt.header || id, 'X-Webhook-Timestamp': ts, 'X-Webhook-Signature': sig }, body: raw + (opt.tail || '') })).status;
 }
 
-test('цену задаёт сервер, запрос к Arzan правильный', async () => {
-  const o = await order('super');
+test('цену 11 000 даёт только выполненное задание', async () => {
+  const { task } = await post('/api/task');
+  assert.equal((await post('/api/task/check', { task })).state, 'early');
+  for (const t of [undefined, 'x', task.replace(/.$/, (c) => (c === '0' ? '1' : '0')), task]) assert.equal((await order('super', t)).error, 'task_required');
+  await new Promise((r) => setTimeout(r, 350));
+  assert.equal((await post('/api/task/check', { task })).state, 'done');
+  const o = await order('super', task);
   assert.equal(o.amount, 11000);
   const c = calls.at(-1);
   assert.equal(c.url, '/api/v1/payment-links'); assert.equal(c.auth, 'Bearer test_key');
