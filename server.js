@@ -1,11 +1,126 @@
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const file = path.join(__dirname, 'index.html');
-http.createServer((req, res) => {
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(500); return res.end('Error'); }
-    res.writeHead(200, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache, no-store, must-revalidate'});
-    res.end(data);
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const arzan = require('./arzan');
+const db = require('./db');
+const qrSvg = require('./qr');
+
+// Цену задаёт сервер. Браузер присылает только название тарифа.
+const PRICES = { base: 33000, super: 11000 };
+const PAGE = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+
+const json = (res, code, data) => {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+};
+
+function readRaw(req, limit) {
+  return new Promise((resolve, reject) => {
+    const parts = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(Object.assign(new Error('too large'), { status: 413 })); req.pause(); }
+      else parts.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
   });
-}).listen(process.env.PORT || 3000, '0.0.0.0');
+}
+
+// Простая защита от накрутки: не больше N запросов за окно
+function limiter(max, windowMs) {
+  const hits = new Map();
+  setInterval(() => { const t = Date.now(); for (const [k, v] of hits) if (v.until < t) hits.delete(k); }, windowMs).unref();
+  return (key) => {
+    const t = Date.now();
+    let h = hits.get(key);
+    if (!h || h.until < t) hits.set(key, (h = { n: 0, until: t + windowMs }));
+    return ++h.n <= max;
+  };
+}
+const perIp = limiter(10, 10 * 60_000);
+const total = limiter(25, 60_000); // у Arzan Pay лимит 30 боевых операций в минуту
+
+async function createOrder(req, res) {
+  const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
+  if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
+  let body;
+  try { body = JSON.parse(await readRaw(req, 2048)); } catch { return json(res, 400, { error: 'bad_request' }); }
+  const amount = Object.hasOwn(PRICES, body?.plan) ? PRICES[body.plan] : null;
+  if (!amount) return json(res, 400, { error: 'bad_plan' });
+
+  const id = crypto.randomUUID();
+  db.addOrder(id, amount, arzan.isSandbox()); // до запроса, чтобы webhook всегда нашёл заказ
+  try {
+    const p = await arzan.createPayment(amount, id);
+    db.setPaymentId(id, p.id);
+    console.log('заказ', id, 'платёж', p.id, amount);
+    json(res, 201, { orderId: id, amount, paymentUrl: p.payment_url, qrSvg: qrSvg(p.unified_qr || p.payment_url), expiresAt: p.expires_at, sandbox: arzan.isSandbox() });
+  } catch (e) {
+    console.error('createPayment', id, e.message);
+    db.setFailed(id);
+    json(res, 502, { error: 'payment_unavailable' });
+  }
+}
+
+const lastCheck = new Map();
+setInterval(() => lastCheck.clear(), 60 * 60_000).unref();
+
+async function orderStatus(res, id) {
+  let o = db.getOrder(id);
+  if (!o) return json(res, 404, { error: 'not_found' });
+  // Запасной путь, если webhook не дошёл: раз в 15 секунд спрашиваем сами
+  const age = Date.now() - Date.parse(o.created_at);
+  if (['pending', 'expired'].includes(o.status) && o.payment_id && age > 20_000 && age < 30 * 60_000 && Date.now() - (lastCheck.get(id) || 0) > 15_000) {
+    lastCheck.set(id, Date.now());
+    try { db.applyInvoice(await arzan.getInvoice(o.payment_id)); o = db.getOrder(id); } catch (e) { console.error('getInvoice', id, e.message); }
+  }
+  json(res, 200, { status: o.status, amount: o.amount, ...(o.status === 'paid' ? { accessUrl: process.env.ACCESS_URL || null } : {}) });
+}
+
+async function webhook(req, res) {
+  const raw = await readRaw(req, 256 * 1024); // Buffer, JSON пока не трогаем
+  const h = req.headers;
+  if (!arzan.verifySignature(raw, h['x-webhook-timestamp'], h['x-webhook-signature'], process.env.ARZAN_WEBHOOK_SECRET)) {
+    console.warn('webhook: подпись не прошла');
+    return json(res, 401, { error: 'bad_signature' });
+  }
+  let e;
+  try { e = JSON.parse(raw); } catch { return json(res, 400, { error: 'bad_json' }); }
+  // X-Webhook-Id не входит в подпись, поэтому главный источник: event_id из тела
+  const eventId = e?.event_id;
+  if (typeof eventId !== 'string' || !eventId || (h['x-webhook-id'] && h['x-webhook-id'] !== eventId)) return json(res, 400, { error: 'bad_event_id' });
+  const known = ['invoice.status_changed', 'invoice.refunded'].includes(e.event);
+  // Запись в базу занимает миллисекунды. Сначала сохраняем, потом 200: если база
+  // недоступна, уйдёт 500 и сервис пришлёт событие снова.
+  const result = db.processEvent(eventId, known ? e.invoice : null);
+  json(res, 200, { ok: true });
+  console.log('webhook', e.event, e.invoice?.external_order_id || '-', result);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const p = req.url.split('?')[0];
+    if (req.method === 'POST' && p === '/webhook') return await webhook(req, res);
+    if (req.method === 'POST' && p === '/api/orders') return await createOrder(req, res);
+    const m = /^\/api\/orders\/([0-9a-f-]{36})$/.exec(p);
+    if (req.method === 'GET' && m) return await orderStatus(res, m[1]);
+    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true });
+    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/index.html')) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+      return res.end(req.method === 'HEAD' ? undefined : PAGE);
+    }
+    json(res, 404, { error: 'not_found' });
+  } catch (e) {
+    console.error(req.method, req.url.split('?')[0], e.message);
+    if (!res.headersSent) json(res, e.status || 500, { error: 'server_error' });
+  }
+});
+
+if (require.main === module) {
+  for (const k of ['ARZAN_API_KEY', 'ARZAN_WEBHOOK_SECRET', 'ACCESS_URL']) if (!process.env[k]) console.warn(`Не задана переменная ${k}`);
+  server.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log(`Сервер запущен. Режим: ${arzan.isSandbox() ? 'ТЕСТ' : 'БОЕВОЙ'}`));
+}
+module.exports = server;
