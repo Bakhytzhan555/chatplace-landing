@@ -37,22 +37,25 @@ async function hook(o, st, opt = {}) {
   return (await fetch(url + '/webhook', { method: 'POST', headers: { 'X-Webhook-Id': opt.header || id, 'X-Webhook-Timestamp': ts, 'X-Webhook-Signature': sig }, body: raw + (opt.tail || '') })).status;
 }
 
-test('цену 11 000 даёт только выполненное задание', async () => {
+test('урок открывает только выполненное задание', async () => {
+  process.env.LESSON_VIDEO_URL = 'https://youtu.be/abc123def45';
   const { task } = await post('/api/task');
+  for (const t of [undefined, 'x', task.replace(/.$/, (c) => (c === '0' ? '1' : '0')), task]) assert.deepEqual(await post('/api/lesson', { task: t }), { open: false });
   assert.equal((await post('/api/task/check', { task })).state, 'early');
-  for (const t of [undefined, 'x', task.replace(/.$/, (c) => (c === '0' ? '1' : '0')), task]) assert.equal((await order('super', t)).error, 'task_required');
   await new Promise((r) => setTimeout(r, 350));
-  assert.equal((await post('/api/task/check', { task })).state, 'done');
-  const o = await order('super', task);
-  assert.equal(o.amount, 11000);
+  assert.deepEqual(await post('/api/lesson', { task }), { open: true, video: 'https://youtu.be/abc123def45' });
+  assert.match(await (await fetch(url + '/sabaq')).text(), /payb/);
+});
+test('цену 6 990 задаёт сервер, запрос к Arzan правильный', async () => {
+  const o = await order('course');
+  assert.equal(o.amount, 6990);
   const c = calls.at(-1);
   assert.equal(c.url, '/api/v1/payment-links'); assert.equal(c.auth, 'Bearer test_key');
-  assert.deepEqual([c.body.amount, c.body.external_order_id, 'is_sandbox' in c.body], [11000, o.orderId, false]);
-  assert.equal((await order('base')).amount, 33000);
-  assert.equal((await order('constructor')).error, 'bad_plan');
+  assert.deepEqual([c.body.amount, c.body.external_order_id, 'is_sandbox' in c.body], [6990, o.orderId, false]);
+  for (const p of ['super', 'base', 'constructor']) assert.equal((await order(p)).error, 'bad_plan');
 });
 test('подпись: подделка, старое время и изменённое тело дают 401', async () => {
-  const o = await order('base');
+  const o = await order('course');
   assert.equal(await hook(o, 'paid', { secret: 'x' }), 401);
   assert.equal(await hook(o, 'paid', { ts: Math.floor(Date.now() / 1000) - 301 }), 401);
   assert.equal(await hook(o, 'paid', { tail: ' ' }), 401);
@@ -60,35 +63,35 @@ test('подпись: подделка, старое время и изменё�
   assert.equal((await status(o.orderId)).status, 'pending');
 });
 test('оплата открывает доступ, дубль и запоздалый expired ничего не меняют', async () => {
-  const o = await order('base');
+  const o = await order('course');
   assert.equal((await status(o.orderId)).accessUrl, undefined);
   assert.equal(await hook(o, 'paid', { id: 'evt_same' }), 200);
   assert.equal(await hook(o, 'refunded', { id: 'evt_same' }), 200);
   assert.equal(await hook(o, 'expired'), 200);
-  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 33000, accessUrl: 'https://example.com/course' });
+  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 6990, accessUrl: 'https://example.com/course' });
   assert.equal(await hook(o, 'paid', { header: 'evt_other' }), 400);
 });
 test('canceled, expired, failed; поздняя оплата после expired проходит', async () => {
   for (const s of ['canceled', 'failed', 'expired']) {
-    const o = await order('base'); await hook(o, s); assert.equal((await status(o.orderId)).status, s);
+    const o = await order('course'); await hook(o, s); assert.equal((await status(o.orderId)).status, s);
     if (s === 'expired') { await hook(o, 'paid'); assert.equal((await status(o.orderId)).status, 'paid'); }
   }
 });
 test('возврат: полный закрывает доступ, частичный нет', async () => {
-  const o = await order('base'); await hook(o, 'paid');
+  const o = await order('course'); await hook(o, 'paid');
   await hook(o, 'paid', { event: 'invoice.refunded', invoice: { refunded_amount: '1000.00' } });
   assert.equal((await status(o.orderId)).status, 'paid');
-  await hook(o, 'refunded', { event: 'invoice.refunded', invoice: { refunded_amount: '33000.00' } });
+  await hook(o, 'refunded', { event: 'invoice.refunded', invoice: { refunded_amount: '6990.00' } });
   const s = await status(o.orderId); assert.equal(s.status, 'refunded'); assert.equal(s.accessUrl, undefined);
 });
 test('чужая сумма и чужой режим не засчитываются', async () => {
-  const o = await order('base');
+  const o = await order('course');
   await hook(o, 'paid', { invoice: { amount: '1.00' } });
   await hook(o, 'paid', { invoice: { is_sandbox: true } });
   assert.equal((await status(o.orderId)).status, 'pending');
 });
 test('слишком частые заказы ограничены', async () => {
-  let last; for (let i = 0; i < 11; i++) last = await order('base');
+  let last; for (let i = 0; i < 11; i++) last = await order('course');
   assert.equal(last.error, 'too_many');
 });
 test('тест: is_sandbox отправляется, оплата засчитана, но ссылка на курс не выдаётся', async () => {

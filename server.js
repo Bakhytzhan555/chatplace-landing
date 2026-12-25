@@ -8,8 +8,9 @@ const qrSvg = require('./qr');
 const setup = require('./setup');
 
 // Цену задаёт сервер. Браузер присылает только название тарифа.
-const PRICES = { base: 33000, super: 11000 };
-const PAGE = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
+const PRICES = { course: 6990 };
+const file = (n) => fs.readFileSync(path.join(__dirname, 'public', n));
+const PAGES = { '/': file('index.html'), '/index.html': file('index.html'), '/sabaq': file('sabaq.html'), '/sabaq/': file('sabaq.html') };
 
 const json = (res, code, data) => {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -44,7 +45,7 @@ function limiter(max, windowMs) {
 const perIp = limiter(10, 10 * 60_000);
 const total = limiter(25, 60_000); // у Arzan Pay лимит 30 боевых операций в минуту
 
-// Задание за супермонету: зарегистрироваться в ChatPlace. Подтверждения от ChatPlace
+// Задание за супермонету открывает бесплатный урок: зарегистрироваться в ChatPlace. Подтверждения от ChatPlace
 // нет, поэтому сервер проверяет, что задание начато и на него ушло не меньше минуты.
 const TASK_MIN_MS = Number(process.env.TASK_MIN_SECONDS || 60) * 1000;
 let taskKey = db.getSetting('task_key');
@@ -63,7 +64,6 @@ async function createOrder(req, res) {
   try { body = JSON.parse(await readRaw(req, 2048)); } catch { return json(res, 400, { error: 'bad_request' }); }
   const amount = Object.hasOwn(PRICES, body?.plan) ? PRICES[body.plan] : null;
   if (!amount) return json(res, 400, { error: 'bad_plan' });
-  if (body.plan === 'super' && taskState(body.task) !== 'done') return json(res, 403, { error: 'task_required' });
   const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
   if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
 
@@ -138,12 +138,17 @@ const server = http.createServer(async (req, res) => {
       let b; try { b = JSON.parse(await readRaw(req, 2048)); } catch { b = null; }
       return json(res, 200, { state: taskState(b?.task) });
     }
+    if (req.method === 'POST' && p === '/api/lesson') {
+      let b; try { b = JSON.parse(await readRaw(req, 2048)); } catch { b = null; }
+      const open = taskState(b?.task) === 'done';
+      return json(res, 200, open ? { open, video: process.env.LESSON_VIDEO_URL || null } : { open });
+    }
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
-    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), access: !!process.env.ACCESS_URL });
-    if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/index.html')) {
+    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL });
+    if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(PAGES, p)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
-      return res.end(req.method === 'HEAD' ? undefined : PAGE);
+      return res.end(req.method === 'HEAD' ? undefined : PAGES[p]);
     }
     json(res, 404, { error: 'not_found' });
   } catch (e) {
