@@ -20,6 +20,7 @@ db.exec(`
     paid_at TEXT
   );
   CREATE TABLE IF NOT EXISTS webhook_events (id TEXT PRIMARY KEY, received_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
 const q = {
@@ -28,6 +29,8 @@ const q = {
   link: db.prepare('UPDATE orders SET payment_id = ? WHERE id = ?'),
   status: db.prepare('UPDATE orders SET status = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?'),
   refund: db.prepare('UPDATE orders SET refunded_amount = ? WHERE id = ?'),
+  getSet: db.prepare('SELECT value FROM settings WHERE key = ?'),
+  putSet: db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)'),
   seen: db.prepare('INSERT OR IGNORE INTO webhook_events (id, received_at) VALUES (?, ?)'),
 };
 
@@ -71,5 +74,7 @@ module.exports = {
   getOrder: (id) => q.get.get(id),
   setPaymentId: (id, paymentId) => q.link.run(paymentId, id),
   setFailed: (id) => q.status.run('failed', null, id),
+  getSetting: (k) => q.getSet.get(k)?.value,
+  setSetting: (k, v) => q.putSet.run(k, v),
   applyInvoice, processEvent, close: () => db.close(),
 };

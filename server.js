@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const arzan = require('./arzan');
 const db = require('./db');
 const qrSvg = require('./qr');
+const setup = require('./setup');
 
 // Цену задаёт сервер. Браузер присылает только название тарифа.
 const PRICES = { base: 33000, super: 11000 };
@@ -77,13 +78,23 @@ async function orderStatus(res, id) {
     lastCheck.set(id, Date.now());
     try { db.applyInvoice(await arzan.getInvoice(o.payment_id)); o = db.getOrder(id); } catch (e) { console.error('getInvoice', id, e.message); }
   }
-  json(res, 200, { status: o.status, amount: o.amount, ...(o.status === 'paid' ? { accessUrl: process.env.ACCESS_URL || null } : {}) });
+  json(res, 200, { status: o.status, amount: o.amount, // Тестовая оплата ссылку на курс не открывает, иначе её получил бы любой
+    ...(o.sandbox ? { test: true } : o.status === 'paid' ? { accessUrl: process.env.ACCESS_URL || null } : {}) });
+}
+
+// Кнопка «тест төлем»: просит песочницу Arzan Pay изобразить оплату. Денег не касается.
+async function testPay(req, res, id) {
+  const o = db.getOrder(id);
+  if (!arzan.isSandbox() || !o?.sandbox || !o.payment_id) return json(res, 404, { error: 'not_found' });
+  if (!perIp('t' + (req.headers['x-real-ip'] || req.socket.remoteAddress))) return json(res, 429, { error: 'too_many' });
+  await arzan.simulate(o.payment_id, 'paid');
+  json(res, 200, { ok: true });
 }
 
 async function webhook(req, res) {
   const raw = await readRaw(req, 256 * 1024); // Buffer, JSON пока не трогаем
   const h = req.headers;
-  if (!arzan.verifySignature(raw, h['x-webhook-timestamp'], h['x-webhook-signature'], process.env.ARZAN_WEBHOOK_SECRET)) {
+  if (!arzan.verifySignature(raw, h['x-webhook-timestamp'], h['x-webhook-signature'], setup.webhookSecret())) {
     console.warn('webhook: подпись не прошла');
     return json(res, 401, { error: 'bad_signature' });
   }
@@ -107,7 +118,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/orders') return await createOrder(req, res);
     const m = /^\/api\/orders\/([0-9a-f-]{36})$/.exec(p);
     if (req.method === 'GET' && m) return await orderStatus(res, m[1]);
-    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true });
+    const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
+    if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
+    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), access: !!process.env.ACCESS_URL });
     if ((req.method === 'GET' || req.method === 'HEAD') && (p === '/' || p === '/index.html')) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
       return res.end(req.method === 'HEAD' ? undefined : PAGE);
@@ -120,7 +133,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  for (const k of ['ARZAN_API_KEY', 'ARZAN_WEBHOOK_SECRET', 'ACCESS_URL']) if (!process.env[k]) console.warn(`Не задана переменная ${k}`);
-  server.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log(`Сервер запущен. Режим: ${arzan.isSandbox() ? 'ТЕСТ' : 'БОЕВОЙ'}`));
+  for (const k of ['ARZAN_API_KEY', 'ACCESS_URL']) if (!process.env[k]) console.warn(`Не задана переменная ${k}`);
+  server.listen(process.env.PORT || 3000, '0.0.0.0', () => { setup.start(); console.log(`Сервер запущен. Режим: ${arzan.isSandbox() ? 'ТЕСТ' : 'БОЕВОЙ'}`); });
 }
 module.exports = server;

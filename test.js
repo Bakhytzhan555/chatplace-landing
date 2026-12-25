@@ -7,12 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 
 const SECRET = 'whsec_test';
-Object.assign(process.env, { ARZAN_API_KEY: 'test_key', ARZAN_WEBHOOK_SECRET: SECRET, ARZAN_SANDBOX: 'true', ACCESS_URL: 'https://example.com/course', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')) });
+Object.assign(process.env, { ARZAN_API_KEY: 'test_key', ARZAN_WEBHOOK_SECRET: SECRET, ARZAN_SANDBOX: 'false', ACCESS_URL: 'https://example.com/course', DATA_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'pay-')) });
 
 const calls = [];
 const fake = http.createServer(async (req, res) => {
   let b = ''; for await (const c of req) b += c;
-  calls.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(b) });
+  calls.push({ url: req.url, auth: req.headers.authorization, body: b ? JSON.parse(b) : null });
+  if (req.url.endsWith('/webhooks')) { res.writeHead(200); return res.end(JSON.stringify(req.method === 'GET' ? { data: [] } : { id: 'wh_1', secret: 'whsec_auto' })); }
   res.writeHead(201, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify({ id: 'qr_1', payment_url: 'https://pay.kaspi.kz/pay/1', unified_qr: 'https://qr.kaspi.kz/1', expires_at: new Date(Date.now() + 3e5).toISOString() }));
 });
@@ -29,7 +30,7 @@ const status = async (id) => (await fetch(`${url}/api/orders/${id}`)).json();
 let n = 0;
 async function hook(o, st, opt = {}) {
   const id = opt.id || `evt_${++n}`;
-  const raw = JSON.stringify({ event: opt.event || 'invoice.status_changed', event_id: id, invoice: { external_order_id: o.orderId, amount: `${o.amount}.00`, status: st, is_sandbox: true, ...opt.invoice } });
+  const raw = JSON.stringify({ event: opt.event || 'invoice.status_changed', event_id: id, invoice: { external_order_id: o.orderId, amount: `${o.amount}.00`, status: st, is_sandbox: false, ...opt.invoice } });
   const ts = String(opt.ts || Math.floor(Date.now() / 1000));
   const sig = 'sha256=' + crypto.createHmac('sha256', opt.secret || SECRET).update(`${ts}.${raw}`).digest('hex');
   return (await fetch(url + '/webhook', { method: 'POST', headers: { 'X-Webhook-Id': opt.header || id, 'X-Webhook-Timestamp': ts, 'X-Webhook-Signature': sig }, body: raw + (opt.tail || '') })).status;
@@ -40,7 +41,7 @@ test('цену задаёт сервер, запрос к Arzan правильн
   assert.equal(o.amount, 11000);
   const c = calls.at(-1);
   assert.equal(c.url, '/api/v1/payment-links'); assert.equal(c.auth, 'Bearer test_key');
-  assert.deepEqual([c.body.amount, c.body.external_order_id, c.body.is_sandbox], [11000, o.orderId, true]);
+  assert.deepEqual([c.body.amount, c.body.external_order_id, 'is_sandbox' in c.body], [11000, o.orderId, false]);
   assert.equal((await order('base')).amount, 33000);
   assert.equal((await order('constructor')).error, 'bad_plan');
 });
@@ -77,18 +78,31 @@ test('возврат: полный закрывает доступ, частич
 test('чужая сумма и чужой режим не засчитываются', async () => {
   const o = await order('base');
   await hook(o, 'paid', { invoice: { amount: '1.00' } });
-  await hook(o, 'paid', { invoice: { is_sandbox: false } });
+  await hook(o, 'paid', { invoice: { is_sandbox: true } });
   assert.equal((await status(o.orderId)).status, 'pending');
 });
 test('слишком частые заказы ограничены', async () => {
   let last; for (let i = 0; i < 11; i++) last = await order('base');
   assert.equal(last.error, 'too_many');
 });
-test('в боевом режиме is_sandbox не отправляется', async () => {
-  const { createPayment, createInvoice } = require('./arzan');
-  process.env.ARZAN_SANDBOX = 'false';
-  await createPayment(11000, 'live-1'); assert.equal('is_sandbox' in calls.at(-1).body, false);
-  await createInvoice(33000, '77010000000', 'live-2'); assert.equal('is_sandbox' in calls.at(-1).body, false);
-  assert.equal(calls.at(-1).url, '/api/v1/invoices');
+test('тест: is_sandbox отправляется, оплата засчитана, но ссылка на курс не выдаётся', async () => {
   process.env.ARZAN_SANDBOX = 'true';
+  const o = { orderId: require('node:crypto').randomUUID(), amount: 11000 };
+  await require('./arzan').createPayment(11000, o.orderId); assert.equal(calls.at(-1).body.is_sandbox, true);
+  const db = require('./db'); db.addOrder(o.orderId, 11000, true); db.setPaymentId(o.orderId, 'qr_9');
+  assert.equal((await fetch(`${url}/api/orders/${o.orderId}/test-pay`, { method: 'POST' })).status, 200);
+  assert.equal(calls.at(-1).url, '/api/v1/sandbox/invoices/qr_9/simulate');
+  await hook(o, 'paid', { invoice: { is_sandbox: true } });
+  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 11000, test: true });
+  process.env.ARZAN_SANDBOX = 'false';
+  assert.equal((await fetch(`${url}/api/orders/${o.orderId}/test-pay`, { method: 'POST' })).status, 404);
+});
+test('webhook создаётся сам один раз, секрет сохраняется', async () => {
+  const s = require('./setup'); delete process.env.ARZAN_WEBHOOK_SECRET;
+  assert.equal(await s.ensureWebhook('site.example'), true);
+  const c = calls.at(-1); assert.deepEqual([c.url, c.body.url], ['/api/v1/webhooks', 'https://site.example/webhook']);
+  assert.equal(s.webhookSecret(), 'whsec_auto');
+  const n1 = calls.length; await s.ensureWebhook('site.example'); assert.equal(calls.length, n1);
+  assert.equal(await hook(await Promise.resolve({ orderId: 'x', amount: 1 }), 'paid', { secret: 'whsec_auto' }), 200);
+  process.env.ARZAN_WEBHOOK_SECRET = SECRET;
 });
