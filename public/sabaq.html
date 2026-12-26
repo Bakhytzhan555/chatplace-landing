@@ -63,8 +63,8 @@ $('wait').hidden=false;$('wait').querySelector('b').textContent=Math.round(NEED/
 if(el.tagName==='VIDEO'){el.ontimeupdate=()=>at(el.currentTime);el.onended=()=>{if(el.duration<NEED)show()};return}
 // Ойнатқыш уақытын бермесе, бет ашық тұрған уақытты санаймыз
 const byClock=()=>setInterval(()=>{if(!document.hidden)tickSeen(1)},1000);if(!yt)return byClock();
-let ok=0;const late=setTimeout(()=>{if(!ok){ok=1;byClock()}},12000);
-window.onYouTubeIframeAPIReady=()=>{const P=new YT.Player(el,{events:{onReady:()=>{if(ok)return;ok=1;clearTimeout(late);setInterval(()=>{if(P.getPlayerState()===1)at(P.getCurrentTime())},1000)},onStateChange:e=>{if(e.data===0&&P.getDuration()<NEED)show();if(e.data===3||e.data===2)last=null}}})};
+let ok=0,bad=0;const late=setTimeout(()=>{if(!ok){ok=1;byClock()}},12000);
+window.onYouTubeIframeAPIReady=()=>{const P=new YT.Player(el,{events:{onReady:()=>{if(ok)return;ok=1;clearTimeout(late);setInterval(()=>{if(P.getPlayerState()===1)at(P.getCurrentTime())},1000)},onError:()=>{if(!bad){bad=1;byClock()}},onStateChange:e=>{if(e.data===0&&P.getDuration()<NEED)show();if(e.data===3||e.data===2)last=null}}})};
 const j=document.createElement('script');j.src='https://www.youtube.com/iframe_api';document.head.append(j)};
 // Сабақ: сілтемені сервер тек тапсырма орындалған соң береді
 const player=u=>{const V=$('vid');let y;try{y=new URL(u)}catch(e){}if(!y||y.protocol!=='https:'){show(1);V.innerHTML='<div class="soon"><span class="ply"></span><b>Видео жақында осы жерге шығады</b></div>';return}
