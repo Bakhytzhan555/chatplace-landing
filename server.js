@@ -141,7 +141,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/lesson') {
       let b; try { b = JSON.parse(await readRaw(req, 2048)); } catch { b = null; }
       const open = taskState(b?.task) === 'done';
-      return json(res, 200, open ? { open, video: process.env.LESSON_VIDEO_URL || null } : { open });
+      return json(res, 200, open ? { open, video: process.env.LESSON_VIDEO_URL || null, offerAt: Number(process.env.LESSON_OFFER_SECONDS) || 180 } : { open });
     }
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);

@@ -43,7 +43,7 @@ test('урок открывает только выполненное задан
   for (const t of [undefined, 'x', task.replace(/.$/, (c) => (c === '0' ? '1' : '0')), task]) assert.deepEqual(await post('/api/lesson', { task: t }), { open: false });
   assert.equal((await post('/api/task/check', { task })).state, 'early');
   await new Promise((r) => setTimeout(r, 350));
-  assert.deepEqual(await post('/api/lesson', { task }), { open: true, video: 'https://youtu.be/abc123def45' });
+  assert.deepEqual(await post('/api/lesson', { task }), { open: true, video: 'https://youtu.be/abc123def45', offerAt: 180 });
   assert.match(await (await fetch(url + '/sabaq')).text(), /payb/);
 });
 test('цену 6 990 задаёт сервер, запрос к Arzan правильный', async () => {
