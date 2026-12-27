@@ -29,7 +29,7 @@ if (!db.prepare('PRAGMA table_info(orders)').all().some((c) => c.name === 'plan'
 const q = {
   add: db.prepare('INSERT INTO orders (id, amount, sandbox, created_at, plan) VALUES (?, ?, ?, ?, ?)'),
   get: db.prepare('SELECT * FROM orders WHERE id = ?'),
-  sold: db.prepare("SELECT COUNT(*) AS n FROM orders WHERE plan = ? AND sandbox = 0 AND status = 'paid'"),
+  sold: db.prepare("SELECT id FROM orders WHERE plan = ? AND sandbox = 0 AND status = 'paid'"),
   link: db.prepare('UPDATE orders SET payment_id = ? WHERE id = ?'),
   status: db.prepare('UPDATE orders SET status = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?'),
   refund: db.prepare('UPDATE orders SET refunded_amount = ? WHERE id = ?'),
@@ -75,7 +75,8 @@ function processEvent(eventId, invoice) {
 
 module.exports = {
   addOrder: (id, amount, sandbox, plan = 'course') => q.add.run(id, amount, sandbox ? 1 : 0, new Date().toISOString(), plan),
-  sold: (plan) => q.sold.get(plan).n,
+  // TEST_ORDERS: номера заказов через запятую, которые владелец оплатил сам для проверки
+  sold: (plan) => { const own = (process.env.TEST_ORDERS || '').split(',').map((s) => s.trim()); return q.sold.all(plan).filter((o) => !own.includes(o.id)).length; },
   getOrder: (id) => q.get.get(id),
   setPaymentId: (id, paymentId) => q.link.run(paymentId, id),
   setFailed: (id) => q.status.run('failed', null, id),

@@ -126,6 +126,8 @@ test('insta: 5 000 и 990 разделены, 990 не выдаёт курс, м
   const s = await status(b.orderId);
   assert.equal(s.accessUrl, undefined); assert.ok(s.until > Date.now() + 23 * 3600e3);
   assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { sold: 1 });
+  process.env.TEST_ORDERS = a.orderId;
+  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { sold: 0 });
   assert.equal((await fetch(url + '/3jol')).status, 200);
   assert.equal((await fetch(url + '/img/me.jpg')).headers.get('content-type'), 'image/jpeg');
   assert.equal((await fetch(url + '/img/../server.js')).status, 404);
