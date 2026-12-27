@@ -8,9 +8,15 @@ const qrSvg = require('./qr');
 const setup = require('./setup');
 
 // Цену задаёт сервер. Браузер присылает только название тарифа.
-const PRICES = { course: 6990 };
+// insta: курс со страницы /3jol, insta990: повторное открытие видео на сутки.
+const PRICES = { course: 6990, insta: 5000, insta990: 990 };
+const COMMENTS = { insta: 'Курс: Instagram монетизация', insta990: 'Видео сабақ, 24 сағат' };
+const REOPEN_MS = 24 * 3600_000;
 const file = (n) => fs.readFileSync(path.join(__dirname, 'public', n));
 const PAGES = { '/': file('index.html'), '/index.html': file('index.html'), '/sabaq': file('sabaq.html'), '/sabaq/': file('sabaq.html') };
+
+PAGES['/3jol'] = PAGES['/3jol/'] = file('3jol.html');
+const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img')).filter((n) => n.endsWith('.jpg')).map((n) => ['/img/' + n, file('img/' + n)]));
 
 const json = (res, code, data) => {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -68,9 +74,9 @@ async function createOrder(req, res) {
   if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
 
   const id = crypto.randomUUID();
-  db.addOrder(id, amount, arzan.isSandbox()); // до запроса, чтобы webhook всегда нашёл заказ
+  db.addOrder(id, amount, arzan.isSandbox(), body.plan); // до запроса, чтобы webhook всегда нашёл заказ
   try {
-    const p = await arzan.createPayment(amount, id);
+    const p = await arzan.createPayment(amount, id, COMMENTS[body.plan]);
     db.setPaymentId(id, p.id);
     console.log('заказ', id, 'платёж', p.id, amount);
     json(res, 201, { orderId: id, amount, paymentUrl: p.payment_url, qrSvg: qrSvg(p.unified_qr || p.payment_url), expiresAt: p.expires_at, sandbox: arzan.isSandbox() });
@@ -93,8 +99,11 @@ async function orderStatus(res, id) {
     lastCheck.set(id, Date.now());
     try { db.applyInvoice(await arzan.getInvoice(o.payment_id)); o = db.getOrder(id); } catch (e) { console.error('getInvoice', id, e.message); }
   }
-  json(res, 200, { status: o.status, amount: o.amount, // Тестовая оплата ссылку на курс не открывает, иначе её получил бы любой
-    ...(o.sandbox ? { test: true } : o.status === 'paid' ? { accessUrl: process.env.ACCESS_URL || null } : {}) });
+  // 990 ₸ открывает только видео, ссылку на курс не выдаёт
+  if (o.plan === 'insta990') return json(res, 200, { status: o.status, amount: o.amount, plan: o.plan, ...(o.sandbox ? { test: true } : {}), ...(o.status === 'paid' ? { until: Date.parse(o.paid_at) + REOPEN_MS } : {}) });
+  const access = o.plan === 'insta' ? process.env.INSTA_ACCESS_URL : process.env.ACCESS_URL;
+  json(res, 200, { status: o.status, amount: o.amount, plan: o.plan, // Тестовая оплата ссылку на курс не открывает, иначе её получил бы любой
+    ...(o.sandbox ? { test: true } : o.status === 'paid' ? { accessUrl: access || null } : {}) });
 }
 
 // Кнопка «тест төлем»: просит песочницу Arzan Pay изобразить оплату. Денег не касается.
@@ -145,7 +154,12 @@ const server = http.createServer(async (req, res) => {
     }
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
-    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL });
+    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL, instaAccess: !!process.env.INSTA_ACCESS_URL });
+    if (req.method === 'GET' && p === '/api/seats') return json(res, 200, { sold: db.sold('insta') });
+    if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(IMAGES, p)) {
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : IMAGES[p]);
+    }
     if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(PAGES, p)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
       return res.end(req.method === 'HEAD' ? undefined : PAGES[p]);

@@ -32,9 +32,9 @@ const sandboxField = () => (isSandbox() ? { is_sandbox: true } : {});
 
 // Одноразовая ссылка на 5 минут. На каждую попытку оплаты нужен новый orderId:
 // с прежним external_order_id сервис вернёт старую, уже использованную ссылку.
-const createPayment = (amount, orderId) =>
+const createPayment = (amount, orderId, comment = 'Курс: ИИ-мультфильм') =>
   call('POST', '/v1/payment-links',
-    { amount, comment: 'Курс: ИИ-мультфильм', external_order_id: orderId, ...sandboxField() },
+    { amount, comment, external_order_id: orderId, ...sandboxField() },
     { 'Idempotency-Key': orderId });
 
 // Счёт на номер, живёт 24 часа. К сайту не подключён: иначе чужим людям

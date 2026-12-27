@@ -23,9 +23,13 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
 
+// Старые базы создавались без тарифа в заказе
+if (!db.prepare('PRAGMA table_info(orders)').all().some((c) => c.name === 'plan')) db.exec("ALTER TABLE orders ADD COLUMN plan TEXT NOT NULL DEFAULT 'course'");
+
 const q = {
-  add: db.prepare('INSERT INTO orders (id, amount, sandbox, created_at) VALUES (?, ?, ?, ?)'),
+  add: db.prepare('INSERT INTO orders (id, amount, sandbox, created_at, plan) VALUES (?, ?, ?, ?, ?)'),
   get: db.prepare('SELECT * FROM orders WHERE id = ?'),
+  sold: db.prepare("SELECT COUNT(*) AS n FROM orders WHERE plan = ? AND sandbox = 0 AND status = 'paid'"),
   link: db.prepare('UPDATE orders SET payment_id = ? WHERE id = ?'),
   status: db.prepare('UPDATE orders SET status = ?, paid_at = COALESCE(paid_at, ?) WHERE id = ?'),
   refund: db.prepare('UPDATE orders SET refunded_amount = ? WHERE id = ?'),
@@ -70,7 +74,8 @@ function processEvent(eventId, invoice) {
 }
 
 module.exports = {
-  addOrder: (id, amount, sandbox) => q.add.run(id, amount, sandbox ? 1 : 0, new Date().toISOString()),
+  addOrder: (id, amount, sandbox, plan = 'course') => q.add.run(id, amount, sandbox ? 1 : 0, new Date().toISOString(), plan),
+  sold: (plan) => q.sold.get(plan).n,
   getOrder: (id) => q.get.get(id),
   setPaymentId: (id, paymentId) => q.link.run(paymentId, id),
   setFailed: (id) => q.status.run('failed', null, id),

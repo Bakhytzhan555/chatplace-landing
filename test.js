@@ -68,7 +68,7 @@ test('оплата открывает доступ, дубль и запозда
   assert.equal(await hook(o, 'paid', { id: 'evt_same' }), 200);
   assert.equal(await hook(o, 'refunded', { id: 'evt_same' }), 200);
   assert.equal(await hook(o, 'expired'), 200);
-  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 6990, accessUrl: 'https://example.com/course' });
+  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 6990, plan: 'course', accessUrl: 'https://example.com/course' });
   assert.equal(await hook(o, 'paid', { header: 'evt_other' }), 400);
 });
 test('canceled, expired, failed; поздняя оплата после expired проходит', async () => {
@@ -102,7 +102,7 @@ test('тест: is_sandbox отправляется, оплата засчита
   assert.equal((await fetch(`${url}/api/orders/${o.orderId}/test-pay`, { method: 'POST' })).status, 200);
   assert.equal(calls.at(-1).url, '/api/v1/sandbox/invoices/qr_9/simulate');
   await hook(o, 'paid', { invoice: { is_sandbox: true } });
-  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 11000, test: true });
+  assert.deepEqual(await status(o.orderId), { status: 'paid', amount: 11000, plan: 'course', test: true });
   process.env.ARZAN_SANDBOX = 'false';
   assert.equal((await fetch(`${url}/api/orders/${o.orderId}/test-pay`, { method: 'POST' })).status, 404);
 });
@@ -114,4 +114,19 @@ test('webhook создаётся сам один раз, секрет сохра
   const n1 = calls.length; await s.ensureWebhook('site.example'); assert.equal(calls.length, n1);
   assert.equal(await hook(await Promise.resolve({ orderId: 'x', amount: 1 }), 'paid', { secret: 'whsec_auto' }), 200);
   process.env.ARZAN_WEBHOOK_SECRET = SECRET;
+});
+
+test('insta: 5 000 и 990 разделены, 990 не выдаёт курс, места считаются', async () => {
+  process.env.INSTA_ACCESS_URL = 'https://example.com/insta';
+  const make = async (plan) => (await fetch(url + '/api/orders', { method: 'POST', headers: { 'X-Real-Ip': '10.0.0.9' }, body: JSON.stringify({ plan }) })).json(); // отдельный IP, чтобы не упереться в лимит
+  const a = await make('insta'), b = await make('insta990');
+  assert.deepEqual([a.amount, b.amount], [5000, 990]);
+  await hook(a, 'paid'); await hook(b, 'paid');
+  assert.equal((await status(a.orderId)).accessUrl, 'https://example.com/insta');
+  const s = await status(b.orderId);
+  assert.equal(s.accessUrl, undefined); assert.ok(s.until > Date.now() + 23 * 3600e3);
+  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { sold: 1 });
+  assert.equal((await fetch(url + '/3jol')).status, 200);
+  assert.equal((await fetch(url + '/img/me.jpg')).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await fetch(url + '/img/../server.js')).status, 404);
 });
