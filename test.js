@@ -125,9 +125,16 @@ test('insta: 5 000 и 990 разделены, 990 не выдаёт курс, м
   assert.equal((await status(a.orderId)).accessUrl, 'https://example.com/insta');
   const s = await status(b.orderId);
   assert.equal(s.accessUrl, undefined); assert.ok(s.until > Date.now() + 23 * 3600e3);
-  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { sold: 1 });
+  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { price: 5000, seats: 20, left: 19, next: 11970 });
   process.env.TEST_ORDERS = a.orderId;
-  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { sold: 0 });
+  assert.deepEqual(await (await fetch(url + '/api/seats')).json(), { price: 5000, seats: 20, left: 20, next: 11970 });
+  const db = require('./db'), pay = (from, to) => { for (let i = from; i < to; i++) { db.addOrder('t' + i, 5000, false, 'insta'); db.applyInvoice({ external_order_id: 't' + i, amount: 5000, status: 'paid', is_sandbox: false }); } };
+  const now = async () => (await fetch(url + '/api/seats')).json();
+  pay(0, 19); assert.deepEqual(await now(), { price: 5000, seats: 20, left: 1, next: 11970 });
+  pay(19, 20); assert.deepEqual(await now(), { price: 11970, seats: 300, left: 300, next: 23970 });
+  assert.equal((await make('insta')).amount, 11970);
+  assert.match(await (await fetch(url + '/3jol')).text(), /T=\{"price":11970,"seats":300,"left":300/);
+  pay(20, 320); assert.deepEqual(await now(), { price: 23970, seats: 0, left: 0, next: null });
   assert.equal((await fetch(url + '/3jol')).status, 200);
   assert.equal((await fetch(url + '/img/me.jpg')).headers.get('content-type'), 'image/jpeg');
   assert.equal((await fetch(url + '/img/../server.js')).status, 404);

@@ -9,7 +9,16 @@ const setup = require('./setup');
 
 // Цену задаёт сервер. Браузер присылает только название тарифа.
 // insta: курс со страницы /3jol, insta990: повторное открытие видео на сутки.
-const PRICES = { course: 6990, insta: 5000, insta990: 990 };
+const PRICES = { course: 6990, insta: null, insta990: 990 };
+// Ступени цены insta: seats — настоящее число мест по этой цене, у последней его нет.
+// Страница показывает ровно эти числа, поэтому меняйте их только здесь.
+const TIERS = [{ price: 5000, seats: 20 }, { price: 11970, seats: 300 }, { price: 23970 }];
+function tier() {
+  let sold = db.sold('insta'), i = 0;
+  while (TIERS[i].seats && sold >= TIERS[i].seats) sold -= TIERS[i++].seats;
+  const t = TIERS[i];
+  return t.seats ? { price: t.price, seats: t.seats, left: t.seats - sold, next: TIERS[i + 1].price } : { price: t.price, seats: 0, left: 0, next: null };
+}
 const COMMENTS = { insta: 'Курс: Instagram монетизация', insta990: 'Видео сабақ, 24 сағат' };
 const REOPEN_MS = 24 * 3600_000;
 const file = (n) => fs.readFileSync(path.join(__dirname, 'public', n));
@@ -69,7 +78,7 @@ function taskState(token) {
 async function createOrder(req, res) {
   let body;
   try { body = JSON.parse(await readRaw(req, 2048)); } catch { return json(res, 400, { error: 'bad_request' }); }
-  const amount = Object.hasOwn(PRICES, body?.plan) ? PRICES[body.plan] : null;
+  const amount = Object.hasOwn(PRICES, body?.plan) ? PRICES[body.plan] ?? tier().price : null;
   if (!amount) return json(res, 400, { error: 'bad_plan' });
   const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
   if (!perIp(ip) || !total('all')) return json(res, 429, { error: 'too_many' });
@@ -161,14 +170,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
       return res.end(req.method === 'HEAD' ? undefined : KURS);
     }
-    if (req.method === 'GET' && p === '/api/seats') return json(res, 200, { sold: db.sold('insta') });
+    if (req.method === 'GET' && p === '/api/seats') return json(res, 200, tier());
     if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(IMAGES, p)) {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
       return res.end(req.method === 'HEAD' ? undefined : IMAGES[p]);
     }
     if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(PAGES, p)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
-      return res.end(req.method === 'HEAD' ? undefined : PAGES[p]);
+      const page = p.startsWith('/3jol') ? Buffer.from(String(PAGES[p]).replace(/\/\*TIER\*\/.*?\/\*END\*\//, () => JSON.stringify(tier()))) : PAGES[p];
+      return res.end(req.method === 'HEAD' ? undefined : page);
     }
     json(res, 404, { error: 'not_found' });
   } catch (e) {
