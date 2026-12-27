@@ -72,7 +72,7 @@ footer{font-size:14px;color:var(--mut);padding-block:26px 110px!important}
 dialog{border:0;padding:0;background:none;max-width:min(94vw,760px);max-height:94vh}dialog::backdrop{background:#000d}dialog img{max-height:80vh;margin:auto;border-radius:14px}dialog .btn[hidden]{display:none}dialog .btn{width:100%;margin-top:12px;min-height:54px}
 </style></head><body>
 <main>
-<section id="top" class="band"><div class="w"><h1><span style="white-space:nowrap">Instagram-да</span> ақша табудың 3 жолы</h1>
+<section id="top" class="band"><div class="w"><a class="btn green" id="mine" style="margin:0 auto 20px" hidden>Менің курсыма кіру</a><h1><span style="white-space:nowrap">Instagram-да</span> ақша табудың 3 жолы</h1>
 <p id="tm">Видеоға доступ жабылуына <b id="tl">8:00</b> қалды<i id="tb"></i></p>
 <div class="vid" id="vid"><video id="v" playsinline muted preload="auto"></video><div id="hold"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#edb02e"/><path d="M18 13l17 11-17 11z" fill="#241603"/></svg><b>Видео осы жерде болады</b><small>Жақында қосылады</small></div><button id="snd" aria-label="Видеоны басынан дыбыспен көру"><span><svg viewBox="0 0 48 48" fill="#241603"><path d="M6 17h9L27 7v34L15 31H6z"></path><path d="M33 16c5 4 5 12 0 16M38 10c9 7 9 21 0 28" fill="none" stroke="#241603" stroke-width="4" stroke-linecap="round"></path></svg>Дыбысын қосып көр</span></button><div id="end" hidden=""><svg class="ic" viewBox="0 0 48 48"><path d="M10 22h28v20H10zM16 22v-7c0-11 16-11 16 0v7M24 30v5"></path></svg><h2>Ой, үлгермей қалдың</h2><p>Бұл сабақ саған 8 минут бойы тегін ашық тұрды. Өкінішке орай, өткізіп алдың: уақыт бітті, видео шынымен жабылды.</p><p>Енді кешіккенің үшін білім ақысы бар. <b>990 ₸</b> төлесең, сабақ саған қайтадан <b>24 сағатқа</b> ашылады.</p>
 <a class="btn hot" data-l="kaspi990" data-plan="insta990" target="_blank" rel="noopener">990 ₸ төлеп, сабақты ашу</a><p class="fine">Төлем түскен бойда видео өзі ашылады</p><a class="btn green" data-l="whatsapp" data-m="Сәлем! Сабақты қайта ашу үшін 990 ₸ төледім. Чекті жіберемін, маған код керек." target="_blank" rel="noopener">Чекті жіберіп, код алу</a>
@@ -202,10 +202,8 @@ const show=o=>{for(const k of ['pq','po2','pm','pg2','pa','pr','px'])$(k).hidden
 const manual=()=>{show(['pm','px']);$('pm').href=plan=='insta990'?LINKS.kaspi990:LINKS.kaspi;$('px').href=wa(plan=='insta990'?'Сәлем! Сабақты қайта ашу үшін 990 ₸ төледім. Чекті жіберемін, маған код керек.':`Сәлем, Бақытжан! Instagram монетизация курсына ${f(PRICE)} ₸ төледім. Чекті қазір жіберемін.`);$('px').textContent='Чекті WhatsApp-қа жіберу';say('Автотөлем қазір ашылмады. Kaspi-ге өзің төле де, чекті WhatsApp-қа жібер.')};
 const done=d=>{clearTimeout(timer);$('pt').hidden=!d.test;
  if(d.plan=='insta990'){put('bk_order',null);put('bk_until',d.until);window.dispatchEvent(new Event('bk-paid'));show([]);say('Төлем қабылданды. Видео 24 сағатқа ашылды.');return}
- $('ph').textContent='Төлем қабылданды';
- if(d.test){show([]);say('Бұл тест төлемі, ақша алынған жоқ. Шын төлемде осы жерде курс ашылады.');put('bk_order',null)}
- else if(d.accessUrl){show(['pa']);$('pa').href=d.accessUrl;say('Рахмет! Курсың дайын.')}
- else{show(['px']);$('px').textContent='Курсты WhatsApp-тан алу';$('px').href=wa('Сәлем, Бақытжан! Курсқа төледім. Тапсырыс: '+id);say('Рахмет! Курсқа доступ алу үшін маған жаз.')}};
+ // курс: клиенттің жеке беті, сол жерден Telegram ашылады
+ put('bk_course',id);put('bk_order',null);show([]);$('ph').textContent='Төлем қабылданды';say('Курсың ашылып жатыр...');location.href='/kurs/'+id};
 const poll=async n=>{if(n!=run)return;try{const r=await fetch('/api/orders/'+id,{cache:'no-store'});if(n!=run)return;if(r.status==404){put('bk_order',null);return}const d=await r.json();if(n!=run)return;if(d.status=='paid')return done(d);
  if(['failed','canceled','refunded'].includes(d.status)){put('bk_order',null);show(['pr']);return say('Төлем өтпеді. Қайтадан бастап көр.')}
  if(d.status=='expired'){show(['pr']);say('Уақыты бітті. Төлеген болсаң, осы жерде күте тұр, тексеріп жатырмыз.')}}catch{}timer=setTimeout(()=>poll(n),4000)};
@@ -218,6 +216,7 @@ $('pr').onclick=()=>start(plan);$('pg2').onclick=()=>{say('Тексеріліп 
 $('pc').onclick=()=>pd.close();
 // Kaspi-ден қайтқанда бет қайта жүктелсе де төлемді жоғалтпаймыз
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&id&&pd.open){clearTimeout(timer);poll(run)}});
+const mine=mem('bk_course');if(mine){$('mine').href='/kurs/'+mine;$('mine').hidden=false}
 const old=mem('bk_order');if(old)fetch('/api/orders/'+old).then(r=>r.ok?r.json():null).then(d=>{if(!d||id||run)return;if(d.status!='paid'&&d.status!='pending')return put('bk_order',null);id=old;plan=d.plan;$('ph').textContent='Төлем тексерілуде';$('pn').textContent=f(d.amount)+' ₸';$('pt').hidden=!d.test;show(['pr']);say('Төлемің тексеріліп жатыр...');pd.showModal();const n=++run;d.status=='paid'?done(d):poll(n)}).catch(()=>{})}
 }</script>
 </body></html>

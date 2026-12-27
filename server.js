@@ -16,6 +16,7 @@ const file = (n) => fs.readFileSync(path.join(__dirname, 'public', n));
 const PAGES = { '/': file('index.html'), '/index.html': file('index.html'), '/sabaq': file('sabaq.html'), '/sabaq/': file('sabaq.html') };
 
 PAGES['/3jol'] = PAGES['/3jol/'] = file('3jol.html');
+const KURS = file('kurs.html');
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img')).filter((n) => n.endsWith('.jpg')).map((n) => ['/img/' + n, file('img/' + n)]));
 
 const json = (res, code, data) => {
@@ -155,6 +156,11 @@ const server = http.createServer(async (req, res) => {
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
     if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL, instaAccess: !!process.env.INSTA_ACCESS_URL });
+    // Личная страница покупателя: сам адрес и есть ключ, поэтому номер заказа случайный
+    if ((req.method === 'GET' || req.method === 'HEAD') && /^\/kurs\/[0-9a-f-]{36}$/.test(p)) {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+      return res.end(req.method === 'HEAD' ? undefined : KURS);
+    }
     if (req.method === 'GET' && p === '/api/seats') return json(res, 200, { sold: db.sold('insta') });
     if ((req.method === 'GET' || req.method === 'HEAD') && Object.hasOwn(IMAGES, p)) {
       res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
