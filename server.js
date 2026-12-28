@@ -6,6 +6,7 @@ const arzan = require('./arzan');
 const db = require('./db');
 const qrSvg = require('./qr');
 const setup = require('./setup');
+const makeGate = require('./gate');
 
 // Цену задаёт сервер. Браузер присылает только название тарифа.
 // insta: курс со страницы /3jol, insta990: повторное открытие видео на сутки.
@@ -26,6 +27,8 @@ const PAGES = { '/': file('index.html'), '/index.html': file('index.html'), '/sa
 
 PAGES['/3jol'] = PAGES['/3jol/'] = file('3jol.html');
 const KURS = file('kurs.html');
+for (const n of ['tegin', 'kabinet', 'basqaru']) PAGES[`/${n}`] = PAGES[`/${n}/`] = file(n + '.html');
+const CHECK_JS = file('check.js');
 const IMAGES = Object.fromEntries(fs.readdirSync(path.join(__dirname, 'public', 'img')).filter((n) => n.endsWith('.jpg')).map((n) => ['/img/' + n, file('img/' + n)]));
 
 const json = (res, code, data) => {
@@ -59,6 +62,7 @@ function limiter(max, windowMs) {
   };
 }
 const perIp = limiter(10, 10 * 60_000);
+const gateRoute = makeGate({ json, readRaw, limiter });
 const total = limiter(25, 60_000); // у Arzan Pay лимит 30 боевых операций в минуту
 
 // Задание за супермонету открывает бесплатный урок: зарегистрироваться в ChatPlace. Подтверждения от ChatPlace
@@ -164,7 +168,7 @@ const server = http.createServer(async (req, res) => {
     }
     const sim = /^\/api\/orders\/([0-9a-f-]{36})\/test-pay$/.exec(p);
     if (req.method === 'POST' && sim) return await testPay(req, res, sim[1]);
-    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL, instaAccess: !!process.env.INSTA_ACCESS_URL });
+    if (req.method === 'GET' && p === '/health') return json(res, 200, { ok: true, mode: arzan.isSandbox() ? 'test' : 'live', key: !!process.env.ARZAN_API_KEY, webhook: !!setup.webhookSecret(), lesson: !!process.env.LESSON_VIDEO_URL, access: !!process.env.ACCESS_URL, instaAccess: !!process.env.INSTA_ACCESS_URL, admin: !!process.env.ADMIN_KEY });
     // Личная страница покупателя: сам адрес и есть ключ, поэтому номер заказа случайный
     if ((req.method === 'GET' || req.method === 'HEAD') && /^\/kurs\/[0-9a-f-]{36}$/.test(p)) {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
@@ -180,6 +184,8 @@ const server = http.createServer(async (req, res) => {
       const page = p.startsWith('/3jol') ? Buffer.from(String(PAGES[p]).replace(/\/\*TIER\*\/.*?\/\*END\*\//, () => JSON.stringify(tier()))) : PAGES[p];
       return res.end(req.method === 'HEAD' ? undefined : page);
     }
+    if (req.method === 'GET' && p === '/check.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return res.end(CHECK_JS); }
+    if (await gateRoute(req, res, p)) return;
     json(res, 404, { error: 'not_found' });
   } catch (e) {
     console.error(req.method, req.url.split('?')[0], e.message);

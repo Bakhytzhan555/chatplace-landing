@@ -23,7 +23,7 @@ test.before(async () => {
   await new Promise((r) => fake.listen(0, r)); process.env.ARZAN_BASE_URL = `http://127.0.0.1:${fake.address().port}/api`;
   await new Promise((r) => server.listen(0, r)); url = `http://127.0.0.1:${server.address().port}`;
 });
-test.after(() => { fake.close(); server.close(); fake.closeAllConnections(); server.closeAllConnections(); require('./db').close(); });
+test.after(() => { fake.close(); server.close(); fake.closeAllConnections(); server.closeAllConnections(); require('./db').close(); require('./gate').close(); });
 
 const order = async (plan, task) => (await fetch(url + '/api/orders', { method: 'POST', body: JSON.stringify({ plan, task, amount: 1 }) })).json();
 const post = async (p, b) => (await fetch(url + p, { method: 'POST', body: JSON.stringify(b || {}) })).json();
@@ -138,4 +138,43 @@ test('insta: 5 000 и 990 разделены, 990 не выдаёт курс, м
   assert.equal((await fetch(url + '/3jol')).status, 200);
   assert.equal((await fetch(url + '/img/me.jpg')).headers.get('content-type'), 'image/jpeg');
   assert.equal((await fetch(url + '/img/../server.js')).status, 404);
+});
+
+const G = 'bakhytzhan.ketti\n178 тыс. подписчики 210 подписки\nВы подписаны Сообщение';
+const jpg = (s) => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(3000, s)]).toString('base64');
+const call = async (p, b, cookie) => { const r = await fetch(url + p, { method: b ? 'POST' : 'GET', headers: cookie ? { cookie } : {}, body: b && JSON.stringify(b) }); return { code: r.status, cookie: r.headers.get('set-cookie')?.split(';')[0], ...(await r.json()) }; };
+
+test('скрин мәтіні: жазылған, жазылмаған, бөтен профиль', () => {
+  const { check } = require('./public/check.js');
+  const ok = (t) => check(t).ok;
+  assert.ok(ok(G)); assert.ok(ok('bakhytzhan.ketli\nBы подписаны v Сообщение')); assert.ok(ok('bakhytzhan.ketti 178K followers 210 following\nFollowing Message'));
+  assert.ok(!ok('bakhytzhan.ketti 178 тыс. подписчики 210 подписки\nПодписаться Сообщение\nПодписаны: aigul и ещё 3'));
+  assert.ok(!ok('bakhytzhan.ketti 178K followers 210 following Follow Message')); assert.ok(!ok('bakhytzhan.ketti followers following Follow back Message'));
+  assert.ok(!ok('batylbol 15 подписчики Вы подписаны Сообщение')); assert.ok(!ok('')); assert.ok(!ok('bakhytzhan.ketti Редактировать профиль подписки подписки'));
+});
+test('скрин доступ береді, қайталанған скрин бермейді, 2 құрылғы', async () => {
+  const u = await call('/api/tegin', { ocr: G, img: jpg('a') });
+  assert.equal(u.status, 'ok');
+  assert.equal((await call('/api/tegin', { ocr: G, img: jpg('a') })).status, 'exists');
+  assert.equal((await call('/api/tegin', { ocr: 'басқа мәтін осында тұр', img: jpg('b') })).status, 'no');
+  assert.equal((await call('/api/tegin/mine', { t: u.token })).password, u.password);
+  assert.equal((await call('/api/kabinet')).code, 401);
+  assert.equal((await call('/api/kabinet/login', { login: u.login, password: 'xxxxxxxxx' })).code, 401);
+  const c = []; for (let i = 0; i < 3; i++) c.push((await call('/api/kabinet/login', { login: u.login, password: u.password })).cookie);
+  assert.deepEqual(await Promise.all(c.map(async (x) => (await call('/api/kabinet', null, x)).code)), [401, 200, 200]);
+});
+test('басқару: кілт, таймер, сабақ, бұғаттау', async () => {
+  assert.equal((await call('/api/basqaru', { key: '' })).code, 401);
+  process.env.ADMIN_KEY = 'k1'; const a = (b) => call('/api/basqaru', { key: 'k1', ...b });
+  assert.equal((await call('/api/basqaru', { key: 'k2' })).code, 401);
+  await a({ do: 'lesson', title: 'Сабақ', url: 'https://youtu.be/abcdefghijk?si=1' });
+  assert.equal((await a({ do: 'lesson', title: 'x', url: 'javascript:alert(1)' })).code, 400);
+  const g = (await a({ do: 'give' })).given;
+  const ck = (await call('/api/kabinet/login', g)).cookie;
+  assert.match((await call('/api/kabinet', null, ck)).lessons[0].src, /embed\/abcdefghijk/);
+  assert.ok(!JSON.stringify(await call('/api/tegin')).includes('youtu'));
+  const s = await a({ do: 'start' }); assert.ok(s.open && s.until - s.now > 86_390_000);
+  await a({ do: 'close' }); assert.equal((await call('/api/tegin', { ocr: G, img: jpg('c') })).status, 'shut');
+  assert.equal((await call('/api/kabinet', null, ck)).code, 200);
+  await a({ do: 'block', login: g.login }); assert.equal((await call('/api/kabinet', null, ck)).code, 401);
 });
